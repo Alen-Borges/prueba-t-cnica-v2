@@ -1,0 +1,22 @@
+# Build output — exclude target subdirs except the HTML report
+target/classes/
+target/test-classes/
+target/generated-test-sources/
+target/maven-status/
+target/surefire-reports/
+
+# Compiled classes
+*.class
+
+# IDEs
+.idea/
+*.iml
+.eclipse/
+.settings/
+.project
+.classpath
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db

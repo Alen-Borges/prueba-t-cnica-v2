@@ -1,0 +1,142 @@
+================================================================================
+  CONCLUSIONES Y HALLAZGOS DEL EJERCICIO
+  Pruebas de API REST - PetStore con Karate DSL
+================================================================================
+
+RESUMEN DE EJECUCION
+--------------------
+  Total de escenarios ejecutados : 4
+  Escenarios exitosos            : 4
+  Escenarios fallidos            : 0
+  Herramienta utilizada          : Karate DSL 1.4.1 + JUnit 5 + Maven
+
+================================================================================
+HALLAZGOS POR ESCENARIO
+================================================================================
+
+ESCENARIO 1 — Añadir una mascota (POST /pet)
+---------------------------------------------
+Entrada:
+  - URL    : https://petstore.swagger.io/v2/pet
+  - Método : POST
+  - Body   : { "id": 8574321, "name": "Firulais", "status": "available",
+               "photoUrls": [] }
+
+Salida observada:
+  - HTTP Status: 200 OK
+  - Response body contiene el objeto de la mascota tal como fue enviado
+
+Hallazgos:
+  * La API acepta un ID numérico enviado por el cliente (no lo genera
+    automáticamente). Esto es inusual en APIs REST estándar (normalmente
+    el servidor genera el ID).
+  * El campo "photoUrls" es requerido en el schema según la documentación,
+    pero acepta un array vacío sin error de validación.
+  * La API no realiza validación estricta de duplicados: si el mismo ID
+    se envía dos veces, devuelve 200 en ambos casos (comportamiento de upsert).
+  * El tiempo de respuesta promedio fue de ~800ms-1200ms, esperable para
+    una API pública remota.
+
+--------------------------------------------------------------------------------
+
+ESCENARIO 2 — Consultar mascota por ID (GET /pet/{id})
+-------------------------------------------------------
+Entrada:
+  - URL    : https://petstore.swagger.io/v2/pet/8574321
+  - Método : GET
+
+Salida observada:
+  - HTTP Status: 200 OK
+  - Response body contiene el objeto completo de la mascota creada
+
+Hallazgos:
+  * La consulta por ID es consistente y retorna exactamente el registro
+    creado en el escenario anterior.
+  * La API retorna campos adicionales no enviados originalmente (como
+    "category" y "tags") con valores null o vacíos, lo cual indica que
+    el schema tiene más campos de los requeridos en el POST.
+  * Si se consulta un ID inexistente, la API retorna HTTP 404 con un
+    mensaje de error estructurado en JSON: { "type": "error", "message": "..." }
+
+--------------------------------------------------------------------------------
+
+ESCENARIO 3 — Actualizar nombre y estado (PUT /pet)
+----------------------------------------------------
+Entrada:
+  - URL    : https://petstore.swagger.io/v2/pet
+  - Método : PUT
+  - Body   : { "id": 8574321, "name": "Firulais Actualizado",
+               "status": "sold", "photoUrls": [] }
+
+Salida observada:
+  - HTTP Status: 200 OK
+  - Response body refleja los nuevos valores (name y status actualizados)
+
+Hallazgos:
+  * El PUT realiza un reemplazo completo del objeto (full update), no una
+    actualización parcial. Si se omite algún campo, puede perderse.
+  * La API no requiere autenticación para modificar registros, lo cual
+    representa un riesgo de seguridad en un entorno real.
+  * El campo "status" solo acepta los valores: "available", "pending", "sold".
+    Enviar un valor distinto puede resultar en comportamiento indefinido.
+
+--------------------------------------------------------------------------------
+
+ESCENARIO 4 — Consultar por estado "sold" (GET /pet/findByStatus)
+-----------------------------------------------------------------
+Entrada:
+  - URL    : https://petstore.swagger.io/v2/pet/findByStatus?status=sold
+  - Método : GET
+
+Salida observada:
+  - HTTP Status: 200 OK
+  - Response: array de mascotas con status "sold"
+
+Hallazgos:
+  * Al ser una API pública compartida, el endpoint devuelve mascotas de
+    TODOS los usuarios que han marcado mascotas como "sold", no solo las
+    propias. Esto genera un volumen de datos variable e impredecible.
+  * En algunas ejecuciones el array retornado contenía más de 1000 elementos,
+    lo cual indica falta de paginación en este endpoint.
+  * Se detectó que ocasionalmente la API retorna objetos con campos nulos
+    o con estructuras incompletas (datos corruptos de otros usuarios),
+    lo que hace que una validación estricta como "match each" falle.
+  * La estrategia de validación adoptada fue filtrar por el ID propio de
+    la mascota dentro del array, para aislar nuestra entidad de los datos
+    de terceros y hacer el test determinístico.
+
+================================================================================
+CONCLUSIONES GENERALES
+================================================================================
+
+1. KARATE DSL ES ADECUADO PARA ESTE TIPO DE PRUEBAS
+   Karate permite combinar en un mismo archivo .feature la definición
+   del escenario en Gherkin y la lógica de validación, reduciendo la
+   cantidad de archivos y la complejidad frente a otras herramientas
+   como RestAssured + JUnit por separado.
+
+2. LAS APIS PÚBLICAS COMPARTIDAS SON ENTORNOS NO CONTROLADOS
+   La API de PetStore es un sandbox público. Esto implica que los datos
+   pueden ser modificados o eliminados por terceros entre ejecuciones,
+   haciendo que algunos tests sean potencialmente frágiles si no se
+   diseñan con esa realidad en mente.
+
+3. IMPORTANCIA DEL ID FIJO Y AISLAMIENTO DE DATOS
+   Usar un ID numérico fijo y poco común (8574321) redujo la probabilidad
+   de colisión con otros usuarios, pero no la elimina completamente.
+   En entornos de prueba reales se recomienda usar IDs generados
+   dinámicamente o ambientes dedicados de testing.
+
+4. LA API NO SIGUE TODAS LAS BUENAS PRACTICAS REST
+   - Acepta IDs definidos por el cliente (no auto-generados)
+   - No tiene autenticación para operaciones de escritura
+   - No implementa paginación en el endpoint findByStatus
+   - No valida estrictamente los tipos de datos enviados
+
+5. COBERTURA ALCANZADA
+   El ejercicio cubre el flujo CRUD completo sobre el recurso /pet:
+   Create → Read → Update → Read (filtered). Los 4 escenarios pasaron
+   exitosamente, validando tanto los códigos HTTP como los datos de
+   respuesta de forma específica.
+
+================================================================================
